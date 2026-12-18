@@ -6,91 +6,326 @@
 <title>Server Room Temperature</title>
 <style>
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a;
-    --ok: #1a7f37; --warn: #b35900; --bad: #c62828; --border: #e2e6ea;
+    color-scheme: light;
+    --bg: #f3f3f1; --card: #fcfcfb; --text: #0b0b0b; --text-2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+    --series: #2a78d6; --series-wash: rgba(42,120,214,0.10);
+    --good: #0ca30c; --bad: #d03b3b; --warn: #b37400;
+    --btn-active: #0b0b0b; --btn-active-text: #fcfcfb;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f1216; --card: #171b21; --text: #e6e9ed; --muted: #9aa5b1;
-      --ok: #4cc26b; --warn: #f0a04b; --bad: #f2645c; --border: #262c34;
+      color-scheme: dark;
+      --bg: #111110; --card: #1a1a19; --text: #ffffff; --text-2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+      --series: #3987e5; --series-wash: rgba(57,135,229,0.12);
+      --good: #0ca30c; --bad: #e66767; --warn: #fab219;
+      --btn-active: #ffffff; --btn-active-text: #1a1a19;
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
-    margin: 0; min-height: 100vh; display: grid; place-items: center;
-    background: var(--bg); color: var(--text);
+    margin: 0; background: var(--bg); color: var(--text);
     font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    padding: 16px;
+    padding: 32px 16px;
   }
   main {
-    width: 100%; max-width: 420px; background: var(--card);
-    border: 1px solid var(--border); border-radius: 16px; padding: 32px 28px;
-    text-align: center;
+    max-width: 760px; margin: 0 auto; background: var(--card);
+    border: 1px solid var(--border); border-radius: 16px; padding: 28px;
   }
-  h1 { font-size: 1rem; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
-  #temp {
-    font-size: 4.5rem; font-weight: 700; letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums; line-height: 1.1; margin: 8px 0;
+  @media (max-width: 480px) { main { padding: 20px 16px; } body { padding: 16px; } }
+  h1 { font-size: 1rem; font-weight: 600; color: var(--text-2); margin: 0; }
+  .now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 4px 0 4px; }
+  #temp { font-size: 4rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; }
+  #status { font-size: 0.875rem; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+  #status.ok { color: var(--good); } #status.bad { color: var(--bad); } #status.warn { color: var(--warn); }
+  #when { color: var(--text-2); margin: 0; font-size: 0.9375rem; }
+
+  .ranges { display: flex; gap: 4px; margin: 28px 0 12px; }
+  .ranges button {
+    font: inherit; font-size: 0.875rem; padding: 4px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--border); background: transparent; color: var(--text-2);
   }
-  #when { color: var(--muted); margin: 0; font-variant-numeric: tabular-nums; }
-  #status {
-    display: inline-block; margin-top: 16px; padding: 4px 12px; border-radius: 999px;
-    font-size: 0.875rem; font-weight: 600; border: 1px solid currentColor;
+  .ranges button:hover { background: var(--border); }
+  .ranges button[aria-pressed="true"] { background: var(--btn-active); color: var(--btn-active-text); border-color: var(--btn-active); }
+
+  .chart-wrap { position: relative; transition: opacity 0.2s; }
+  .chart-wrap.loading { opacity: 0.5; }
+  #chart { display: block; width: 100%; height: 260px; outline: none; touch-action: pan-y; }
+  #chart:focus-visible { outline: 2px solid var(--series); outline-offset: 4px; border-radius: 4px; }
+  #chart text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 0.9375rem; }
+  #tip {
+    position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); white-space: nowrap;
+    font-size: 0.8125rem; transform: translate(-50%, -100%);
   }
-  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
-  footer { margin-top: 24px; font-size: 0.8rem; color: var(--muted); }
+  #tip strong { display: block; font-size: 0.9375rem; color: var(--text); }
+  #tip span { color: var(--text-2); }
+
+  details { margin-top: 16px; color: var(--text-2); font-size: 0.875rem; }
+  summary { cursor: pointer; }
+  .table-scroll { max-height: 320px; overflow-y: auto; margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+  th { position: sticky; top: 0; background: var(--card); color: var(--text); font-weight: 600; }
+  td:last-child, th:last-child { text-align: right; }
 </style>
 </head>
 <body>
 <main>
   <h1>Server room temperature</h1>
-  <div id="temp">--</div>
+  <div class="now">
+    <div id="temp">--</div>
+    <span id="status" hidden></span>
+  </div>
   <p id="when">Loading…</p>
-  <span id="status" hidden></span>
-  <footer>Motherboard intake sensor; reads several degrees above room temperature (about 4 °C at idle, more under heavy load). Refreshes every minute.</footer>
+
+  <div class="ranges" role="group" aria-label="Time range">
+    <button data-range="6h">6 h</button>
+    <button data-range="24h">24 h</button>
+    <button data-range="7d">7 d</button>
+    <button data-range="30d">30 d</button>
+  </div>
+  <div class="chart-wrap" id="wrap">
+    <svg id="chart" tabindex="0" role="img" aria-label="Temperature chart"></svg>
+    <div id="empty" hidden></div>
+    <div id="tip" hidden></div>
+  </div>
+  <details>
+    <summary>Show data table</summary>
+    <div class="table-scroll">
+      <table><thead><tr><th>Time</th><th>°C</th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+  </details>
 </main>
 <script>
   const CHANNEL_ID = "3624599";
+  const API = `https://api.thingspeak.com/channels/${CHANNEL_ID}`;
   const STALE_MINUTES = 3;   // the machine reports every minute
+  // Each range fetches at most a few hundred points; longer ranges use ThingSpeak's averaging.
+  const RANGES = {
+    "6h":  { query: "minutes=360",              stepMin: 1 },
+    "24h": { query: "minutes=1440&average=10",  stepMin: 10 },
+    "7d":  { query: "days=7&average=60",        stepMin: 60 },
+    "30d": { query: "days=30&average=240",      stepMin: 240 },
+  };
 
-  const tempEl = document.getElementById("temp");
-  const whenEl = document.getElementById("when");
-  const statusEl = document.getElementById("status");
-  let lastRead = null;
+  const $ = id => document.getElementById(id);
+  const svg = $("chart"), tip = $("tip"), wrap = $("wrap");
+  const NS = "http://www.w3.org/2000/svg";
+  let lastRead = null, points = [], range = "24h", focusIdx = null, geom = null;
+  try { if (RANGES[localStorage.getItem("range")]) range = localStorage.getItem("range"); } catch (e) {}
 
+  // ---------- current reading ----------
   function showStatus(text, cls) {
-    statusEl.hidden = false;
-    statusEl.textContent = text;
-    statusEl.className = cls;
+    const s = $("status");
+    s.hidden = false; s.className = cls;
+    s.textContent = (cls === "ok" ? "● " : "⚠ ") + text;
   }
-
-  function render() {
+  function renderNow() {
     if (!lastRead) return;
     const mins = Math.floor((Date.now() - lastRead) / 60000);
     const ago = mins < 1 ? "less than a minute ago" : mins === 1 ? "1 minute ago" : `${mins} minutes ago`;
-    whenEl.textContent = `Read ${lastRead.toLocaleString()} (${ago})`;
+    $("when").textContent = `Read ${lastRead.toLocaleString()} (${ago})`;
     if (mins >= STALE_MINUTES) showStatus("No recent data — machine may be down", "bad");
     else showStatus("Live", "ok");
   }
-
-  async function refresh() {
+  async function refreshNow() {
     try {
-      const res = await fetch(`https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds/last.json`, { cache: "no-store" });
+      const res = await fetch(`${API}/feeds/last.json`, { cache: "no-store" });
       if (!res.ok) throw new Error(res.status);
-      const data = await res.json();
-      if (data === -1 || data.field1 == null) throw new Error("no data");
-      tempEl.textContent = `${Number(data.field1).toFixed(0)} °C`;
-      lastRead = new Date(data.created_at);
-      render();
+      const d = await res.json();
+      if (d === -1 || d.field1 == null) throw new Error("no data");
+      $("temp").textContent = `${Number(d.field1).toFixed(0)} °C`;
+      lastRead = new Date(d.created_at);
+      renderNow();
     } catch (e) {
-      if (!lastRead) whenEl.textContent = "Could not load data.";
+      if (!lastRead) $("when").textContent = "Could not load data.";
       showStatus("Could not reach ThingSpeak", "warn");
     }
   }
 
-  refresh();
-  setInterval(refresh, 60000);
-  setInterval(render, 15000);
+  // ---------- history ----------
+  async function refreshHistory() {
+    wrap.classList.add("loading");
+    try {
+      const res = await fetch(`${API}/fields/1.json?${RANGES[range].query}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status);
+      const d = await res.json();
+      points = (d.feeds || [])
+        .filter(f => f.field1 != null && f.field1 !== "")
+        .map(f => ({ t: new Date(f.created_at), v: Number(f.field1) }))
+        .filter(p => Number.isFinite(p.v));
+      drawChart(); fillTable();
+    } catch (e) {
+      if (!points.length) showEmpty("Could not load history.");
+    }
+    wrap.classList.remove("loading");
+  }
+
+  function showEmpty(msg) {
+    svg.replaceChildren(); geom = null; hideTip();
+    $("empty").hidden = false; $("empty").textContent = msg;
+  }
+
+  function el(name, attrs, parent) {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(e);
+    return e;
+  }
+
+  function niceStep(span, maxTicks) {
+    for (const s of [1, 2, 5, 10, 20]) if (span / s <= maxTicks) return s;
+    return 50;
+  }
+
+  const HOUR = 3600e3, DAY = 24 * HOUR;
+  function timeTicks(t0, t1, maxTicks) {
+    const step = [HOUR, 2*HOUR, 3*HOUR, 6*HOUR, 12*HOUR, DAY, 2*DAY, 7*DAY]
+      .find(s => (t1 - t0) / s <= maxTicks) || 7*DAY;
+    const d = new Date(t0);
+    if (step < DAY) { d.setMinutes(0, 0, 0); d.setHours(Math.ceil(d.getHours() / (step / HOUR)) * (step / HOUR)); }
+    else { d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1); }
+    const ticks = [];
+    for (let t = d.getTime(); t <= t1; ) {
+      if (t >= t0) ticks.push(t);
+      const n = new Date(t);
+      if (step < DAY) n.setHours(n.getHours() + step / HOUR); else n.setDate(n.getDate() + step / DAY);
+      t = n.getTime();
+    }
+    return { ticks, step };
+  }
+  function fmtTick(t, step) {
+    const d = new Date(t);
+    if (step >= DAY || (d.getHours() === 0 && d.getMinutes() === 0))
+      return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  }
+  const fmtTime = t => t.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  function drawChart() {
+    if (points.length < 2) { showEmpty("Not enough data in this range yet."); return; }
+    $("empty").hidden = true;
+    svg.replaceChildren();
+    const W = svg.clientWidth, H = svg.clientHeight;
+    const m = { l: 36, r: 12, t: 12, b: 28 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+
+    const t0 = points[0].t.getTime(), t1 = points[points.length - 1].t.getTime();
+    let lo = Math.min(...points.map(p => p.v)), hi = Math.max(...points.map(p => p.v));
+    const mid = (lo + hi) / 2, half = Math.max((hi - lo) / 2 + 1, 3);   // at least a 6 °C window
+    const yStep = niceStep(2 * half, 5);
+    lo = Math.floor((mid - half) / yStep) * yStep; hi = Math.ceil((mid + half) / yStep) * yStep;
+
+    const x = t => m.l + (t - t0) / (t1 - t0) * iw;
+    const y = v => m.t + (hi - v) / (hi - lo) * ih;
+    geom = { x, y, m, iw, ih };
+
+    for (let v = lo; v <= hi + 1e-9; v += yStep) {
+      el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v === lo ? "var(--axis)" : "var(--grid)", "stroke-width": 1, "shape-rendering": "crispEdges" });
+      const lbl = el("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }); lbl.textContent = `${v}°`;
+    }
+    const { ticks, step } = timeTicks(t0, t1, Math.max(2, Math.floor(iw / 90)));
+    for (const t of ticks) {
+      const lbl = el("text", { x: x(t), y: H - 8, "text-anchor": "middle" }); lbl.textContent = fmtTick(t, step);
+      const w = lbl.getComputedTextLength();
+      if (x(t) - w / 2 < m.l - 12 || x(t) + w / 2 > W) lbl.remove();   // would be clipped at an edge
+    }
+
+    // Split into segments wherever readings stopped (machine or network down).
+    const gap = RANGES[range].stepMin * 60e3 * 3;
+    const segs = [[points[0]]];
+    for (let i = 1; i < points.length; i++) {
+      if (points[i].t - points[i-1].t > gap) segs.push([]);
+      segs[segs.length - 1].push(points[i]);
+    }
+    for (const s of segs) {
+      const line = s.map((p, i) => `${i ? "L" : "M"}${x(p.t.getTime()).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+      if (s.length > 1) {
+        el("path", { d: `${line}L${x(s[s.length-1].t.getTime()).toFixed(1)},${y(lo)}L${x(s[0].t.getTime()).toFixed(1)},${y(lo)}Z`, fill: "var(--series-wash)" });
+        el("path", { d: line, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+      } else {
+        el("circle", { cx: x(s[0].t.getTime()), cy: y(s[0].v), r: 2, fill: "var(--series)" });
+      }
+    }
+    const last = points[points.length - 1];
+    el("circle", { cx: x(t1), cy: y(last.v), r: 4, fill: "var(--series)", stroke: "var(--card)", "stroke-width": 2 });
+
+    geom.cross = el("line", { y1: m.t, y2: m.t + ih, stroke: "var(--muted)", "stroke-width": 1, visibility: "hidden" });
+    geom.dot = el("circle", { r: 4, fill: "var(--series)", stroke: "var(--card)", "stroke-width": 2, visibility: "hidden" });
+    svg.setAttribute("aria-label",
+      `Temperature over the last ${range}: from ${Math.min(...points.map(p => p.v)).toFixed(1)} to ${Math.max(...points.map(p => p.v)).toFixed(1)} °C`);
+    if (focusIdx != null) showTip(Math.min(focusIdx, points.length - 1));
+  }
+
+  function showTip(i) {
+    if (!geom) return;
+    focusIdx = i;
+    const p = points[i], cx = geom.x(p.t.getTime()), cy = geom.y(p.v);
+    geom.cross.setAttribute("x1", cx); geom.cross.setAttribute("x2", cx); geom.cross.setAttribute("visibility", "visible");
+    geom.dot.setAttribute("cx", cx); geom.dot.setAttribute("cy", cy); geom.dot.setAttribute("visibility", "visible");
+    const strong = document.createElement("strong");
+    strong.textContent = `${p.v.toFixed(range === "6h" ? 0 : 1)} °C`;
+    const span = document.createElement("span");
+    span.textContent = fmtTime(p.t) + (RANGES[range].stepMin > 1 ? ` (${RANGES[range].stepMin >= 60 ? RANGES[range].stepMin / 60 + " h" : RANGES[range].stepMin + " min"} avg)` : "");
+    tip.replaceChildren(strong, span);
+    tip.hidden = false;
+    const w = tip.offsetWidth, W = svg.clientWidth;
+    tip.style.left = `${Math.min(Math.max(cx, w / 2), W - w / 2)}px`;
+    tip.style.top = `${Math.max(cy - 12, tip.offsetHeight)}px`;
+  }
+  function hideTip() {
+    focusIdx = null; tip.hidden = true;
+    if (geom && geom.cross) { geom.cross.setAttribute("visibility", "hidden"); geom.dot.setAttribute("visibility", "hidden"); }
+  }
+  function nearest(px) {
+    let best = 0, bd = Infinity;
+    points.forEach((p, i) => { const d = Math.abs(geom.x(p.t.getTime()) - px); if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  svg.addEventListener("pointermove", e => {
+    if (!geom) return;
+    const r = svg.getBoundingClientRect();
+    showTip(nearest(e.clientX - r.left));
+  });
+  svg.addEventListener("pointerleave", hideTip);
+  svg.addEventListener("focus", () => { if (geom) showTip(points.length - 1); });
+  svg.addEventListener("blur", hideTip);
+  svg.addEventListener("keydown", e => {
+    if (!geom || focusIdx == null) return;
+    if (e.key === "ArrowLeft") { showTip(Math.max(0, focusIdx - 1)); e.preventDefault(); }
+    if (e.key === "ArrowRight") { showTip(Math.min(points.length - 1, focusIdx + 1)); e.preventDefault(); }
+  });
+
+  function fillTable() {
+    const rows = points.slice().reverse().map(p => {
+      const tr = document.createElement("tr");
+      const a = document.createElement("td"); a.textContent = fmtTime(p.t);
+      const b = document.createElement("td"); b.textContent = p.v.toFixed(1);
+      tr.append(a, b); return tr;
+    });
+    $("rows").replaceChildren(...rows);
+  }
+
+  // ---------- range buttons ----------
+  const buttons = document.querySelectorAll(".ranges button");
+  function setRange(r) {
+    range = r;
+    buttons.forEach(b => b.setAttribute("aria-pressed", b.dataset.range === r));
+    try { localStorage.setItem("range", r); } catch (e) {}
+    hideTip(); refreshHistory();
+  }
+  buttons.forEach(b => b.addEventListener("click", () => setRange(b.dataset.range)));
+
+  let resizeTimer;
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawChart, 100); });
+
+  refreshNow(); setRange(range);
+  setInterval(() => { refreshNow(); refreshHistory(); }, 60000);
+  setInterval(renderNow, 15000);
 </script>
 </body>
 </html>
