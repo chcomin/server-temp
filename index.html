@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server Room Temperature</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a;
+    --ok: #1a7f37; --warn: #b35900; --bad: #c62828; --border: #e2e6ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --card: #171b21; --text: #e6e9ed; --muted: #9aa5b1;
+      --ok: #4cc26b; --warn: #f0a04b; --bad: #f2645c; --border: #262c34;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 16px;
+  }
+  main {
+    width: 100%; max-width: 420px; background: var(--card);
+    border: 1px solid var(--border); border-radius: 16px; padding: 32px 28px;
+    text-align: center;
+  }
+  h1 { font-size: 1rem; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+  #temp {
+    font-size: 4.5rem; font-weight: 700; letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums; line-height: 1.1; margin: 8px 0;
+  }
+  #when { color: var(--muted); margin: 0; font-variant-numeric: tabular-nums; }
+  #status {
+    display: inline-block; margin-top: 16px; padding: 4px 12px; border-radius: 999px;
+    font-size: 0.875rem; font-weight: 600; border: 1px solid currentColor;
+  }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  footer { margin-top: 24px; font-size: 0.8rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Server room temperature</h1>
+  <div id="temp">--</div>
+  <p id="when">Loading…</p>
+  <span id="status" hidden></span>
+  <footer>Motherboard intake sensor; reads several degrees above room temperature (about 4 °C at idle, more under heavy load). Refreshes every minute.</footer>
+</main>
+<script>
+  const CHANNEL_ID = "3624599";
+  const STALE_MINUTES = 3;   // the machine reports every minute
+
+  const tempEl = document.getElementById("temp");
+  const whenEl = document.getElementById("when");
+  const statusEl = document.getElementById("status");
+  let lastRead = null;
+
+  function showStatus(text, cls) {
+    statusEl.hidden = false;
+    statusEl.textContent = text;
+    statusEl.className = cls;
+  }
+
+  function render() {
+    if (!lastRead) return;
+    const mins = Math.floor((Date.now() - lastRead) / 60000);
+    const ago = mins < 1 ? "less than a minute ago" : mins === 1 ? "1 minute ago" : `${mins} minutes ago`;
+    whenEl.textContent = `Read ${lastRead.toLocaleString()} (${ago})`;
+    if (mins >= STALE_MINUTES) showStatus("No recent data — machine may be down", "bad");
+    else showStatus("Live", "ok");
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch(`https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds/last.json`, { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status);
+      const data = await res.json();
+      if (data === -1 || data.field1 == null) throw new Error("no data");
+      tempEl.textContent = `${Number(data.field1).toFixed(0)} °C`;
+      lastRead = new Date(data.created_at);
+      render();
+    } catch (e) {
+      if (!lastRead) whenEl.textContent = "Could not load data.";
+      showStatus("Could not reach ThingSpeak", "warn");
+    }
+  }
+
+  refresh();
+  setInterval(refresh, 60000);
+  setInterval(render, 15000);
+</script>
+</body>
+</html>
