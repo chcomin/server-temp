@@ -157,7 +157,8 @@
       points = (d.feeds || [])
         .filter(f => f.field1 != null && f.field1 !== "")
         .map(f => ({ t: new Date(f.created_at), v: Number(f.field1) }))
-        .filter(p => Number.isFinite(p.v));
+        .filter(p => Number.isFinite(p.v))
+        .sort((a, b) => a.t - b.t);   // backfilled readings may arrive out of order
       drawChart(); fillTable();
     } catch (e) {
       if (!points.length) showEmpty("Could not load history.");
